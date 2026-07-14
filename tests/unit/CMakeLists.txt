@@ -1,5 +1,5 @@
 add_executable(ckv_unit_tests
-    scaffold_test.cpp
+    coarse_store_test.cpp
 )
 target_link_libraries(ckv_unit_tests PRIVATE ckv GTest::gtest_main)
 
