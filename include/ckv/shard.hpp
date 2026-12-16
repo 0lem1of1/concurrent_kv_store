@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <mutex>
 #include <optional>
 #include <shared_mutex>
@@ -30,11 +31,13 @@ template <typename K, typename V, typename Hash = std::hash<K>>
 class alignas(kCacheLineSize) Shard {
 public:
     bool put(const K& key, V value) {
+        count_op();
         std::unique_lock lock(mutex_);
         return map_.insert_or_assign(key, std::move(value)).second;
     }
 
     std::optional<V> get(const K& key) const {
+        count_op();
         std::shared_lock lock(mutex_);
         auto it = map_.find(key);
         if (it == map_.end()) {
@@ -44,17 +47,20 @@ public:
     }
 
     bool erase(const K& key) {
+        count_op();
         std::unique_lock lock(mutex_);
         return map_.erase(key) != 0;
     }
 
     bool contains(const K& key) const {
+        count_op();
         std::shared_lock lock(mutex_);
         return map_.find(key) != map_.end();
     }
 
     template <typename F>
     void update(const K& key, F&& fn) {
+        count_op();
         std::unique_lock lock(mutex_);
         auto it = map_.find(key);
         std::optional<V> cur;
@@ -70,11 +76,13 @@ public:
     }
 
     bool put_if_absent(const K& key, V value) {
+        count_op();
         std::unique_lock lock(mutex_);
         return map_.try_emplace(key, std::move(value)).second;
     }
 
     bool compare_and_swap(const K& key, const V& expected, V desired) {
+        count_op();
         std::unique_lock lock(mutex_);
         auto it = map_.find(key);
         if (it == map_.end() || !(it->second == expected)) {
@@ -107,9 +115,18 @@ public:
         return map_.size();
     }
 
+    // Count of key-routed operations (put/get/erase/contains/update/
+    // put_if_absent/compare_and_swap) this shard has served. Used by
+    // ShardedKVStore::shard_op_counts() to detect hot-shard contention
+    // under skewed (e.g. Zipfian) key distributions -- see bench/.
+    std::size_t op_count() const { return op_count_.load(std::memory_order_relaxed); }
+
 private:
+    void count_op() const { op_count_.fetch_add(1, std::memory_order_relaxed); }
+
     mutable std::shared_mutex mutex_;
     std::unordered_map<K, V, Hash> map_;
+    mutable std::atomic<std::size_t> op_count_{0};
 };
 
 }  // namespace ckv

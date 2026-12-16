@@ -107,6 +107,19 @@ public:
         return s;
     }
 
+    // Per-shard operation counts, in shard-index order. A skewed
+    // distribution here (a few shards far above the mean) means the key
+    // distribution is hammering a small number of shards -- the "hot-key
+    // contention" scenario the Zipfian benchmarks are designed to expose.
+    std::vector<std::size_t> shard_op_counts() const {
+        std::vector<std::size_t> counts;
+        counts.reserve(shards_.size());
+        for (const auto& shard : shards_) {
+            counts.push_back(shard.op_count());
+        }
+        return counts;
+    }
+
     std::size_t shard_count() const { return shards_.size(); }
 
 private:
